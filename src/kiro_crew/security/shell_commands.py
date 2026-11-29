@@ -20,6 +20,7 @@ import re
 from typing import NamedTuple
 
 from . import shell_normalizer as _shell
+from . import shell_normalizer_programs as _programs
 from . import shell_normalizer_walk as _walk
 
 # One gate call's payloads per frame text are kept in ``_CALL_VIEWS`` under the plain
@@ -557,7 +558,7 @@ def xargs_handed_on(head: str) -> "list[str]":
             if past == 2:
                 break
             past = 1
-        elif past == 1 and _shell._program_basename(word) == "xargs":
+        elif past == 1 and _programs._program_basename(word) == "xargs":
             past = 2
         elif past == 2 and not word.startswith("-"):
             past = 0  # the program itself is not handed on
