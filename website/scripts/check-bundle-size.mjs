@@ -1,7 +1,7 @@
 // Per-chunk bundle-size regression gate.
 //
 // Usage:
-//   vite build --mode analyze && node scripts/check-bundle-size.mjs
+//   npm run analyze && node scripts/check-bundle-size.mjs
 //   node scripts/check-bundle-size.mjs [path/to/bundle-report.json]
 //
 // The global `chunkSizeWarningLimit` in vite.config.ts is one ceiling for every
@@ -187,7 +187,13 @@ export const CHUNK_BUDGETS = {
   // `first-load-0` re-measured on an analyze build of main @ 25d043f993, same
   // 5% rule (#41880): it was 232 B over its 1053 KB ceiling, its headroom spent
   // by first-load growth across many features since 666d93c742.
-  'first-load-0': 1106 * KB, // measured 1,078,504 B
+  //
+  // `first-load-0` re-measured on the stamped analyze build of main @ 6c86b7d8c4,
+  // same 5% rule (#44941): 672 B over its 1106 KB ceiling. The `data-ui-auto`
+  // stamps `npm run build` ships add 6,844 B to it (1,126,372 B without them),
+  // more than the 6,426 B they add to all four parts: the cut is by size, so the
+  // larger total moves one more module into this part.
+  'first-load-0': 1162 * KB, // measured 1,133,216 B
   //
   // `first-load-2` re-measured on an analyze build of main @ c71731b56d, same
   // 5% rule (#39726): it was 1,940 B over its 1179 KB ceiling after first-load
@@ -235,7 +241,7 @@ export function main(argv = process.argv.slice(2)) {
   if (checkedCount === 0) {
     failGate(
       `no chunks in ${reportPath} -- the gate measured nothing, so it cannot ` +
-        'certify anything. Re-run `vite build --mode analyze` and check it ' +
+        'certify anything. Re-run `npm run analyze` and check it ' +
         'emitted a bundle.',
       4
     )
