@@ -311,6 +311,15 @@ is no visible-only mode, because no caller wanted one"
 (`dashboard/chat_api/slot_note.py`). Adding one would graft a second, quieter feature
 onto an endpoint whose contract is "both writes always happen".
 
+**Every backend, not only kiro-cli.** Raised on
+[#7163](https://github.com/kirodotdev/KiroCrew/pull/7163). Nothing on this path
+depends on the harness. Each harness (`acp/harness/`, including `claude.py` and
+`codex.py`) runs under an ACP provider (`providers/acp.py` or `acp/session_provider.py`),
+which reports a finished MCP call as an `EVENT_TOOL_RESULT`. `chat_runner.py`
+hands that event to `_on_tool_result`, which decodes the directive. So any
+backend that can call an MCP tool can place a marker, the same way it already
+calls `suggest_followup` or `nothing_to_do`.
+
 ### 5.6 MCP tool signature
 
 ```
@@ -639,6 +648,24 @@ deliberate choice.
 **`cls` on an existing role.** Rejected in §5.1: `cls` survives the dashboard's
 serializer only for `role == "system"` (`chat_persistence.py`), so the
 marker would vanish on one of the two write paths.
+
+**Leave sections to the crew manager's section view.** Raised on
+[#7163](https://github.com/kirodotdev/KiroCrew/pull/7163): the crew manager
+work summarises session content into sections in a side panel. The two do
+different jobs and can share one source.
+
+| Part           | Section marker                         | Section view          |
+| -------------- | -------------------------------------- | --------------------- |
+| What it is     | a row in the transcript                | a summary in a panel  |
+| Who places it  | the agent, when it ends a unit of work | a summarizer, later   |
+| Where it shows | inline, in the chat                    | the side panel        |
+| What it holds  | a label and a time                     | summary text          |
+
+A summarizer that splits a session into sections has to guess where each one
+ends. A marker records the end at the moment it happens, so the section view
+could split on markers instead of guessing. That is open question 4 below. If
+the project wants one source of section boundaries, the marker row is a
+candidate for it, and the panel stays the place that shows summaries.
 
 ## 11. Open questions
 
