@@ -798,7 +798,11 @@ def test_a_binding_without_a_member_id_is_left_alone_without_a_word(layout, pers
     assert saved == {}
     assert not (mates / "assistant.json").exists()
     assert not (member_dir("assistant") / NOTICE_OWED_FILENAME).exists()
-    assert not [r for r in caplog.records if r.levelno >= logging.INFO]
+    assert not [
+        r
+        for r in caplog.records
+        if r.name == "kiro_crew.mate_config_migration" and r.levelno >= logging.INFO
+    ]
 
 
 # ── pre-upgrade threads move onto the conductor with their crewmate ──

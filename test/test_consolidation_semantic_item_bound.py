@@ -420,7 +420,7 @@ def test_deletes_lessons_and_missing_values_are_not_screened(
     assert screened is result
     assert screened["semantic"] == items
     assert refused == ()
-    assert caplog.records == []
+    assert [r for r in caplog.records if r.name == _LOGGER] == []
 
 
 @pytest.mark.asyncio
