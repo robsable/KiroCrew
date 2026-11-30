@@ -17,7 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslation } from 'react-i18next'
 import { useImeGuard } from '../../hooks/useImeGuard'
 import {
-  ArrowUpRight, ChevronDown, Circle, Diamond, Frame, Hand, Maximize2, Minus, MousePointer2, Plus, Square, StickyNote, Type,
+  ArrowUpRight, ChevronDown, Circle, Diamond, Frame, Hand, ImagePlus, Maximize2, Minus, MousePointer2, Plus, Square, StickyNote, Type, X,
 } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/dropdown-menu'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -37,6 +37,10 @@ import ConnectorToolbar from './ConnectorToolbar'
 import DashedOutline from './DashedOutline'
 import { emphasisStyle, shapeLook, swatchStyle, textInk } from './shapeLook'
 import TextToolbar from './TextToolbar'
+import CanvasImage from './CanvasImage'
+import ImageToolbar from './ImageToolbar'
+import { IMAGE_TYPES, lockAspect } from './canvasImages'
+import { useCanvasImages, type UploadImage } from './useCanvasImages'
 import ShapeToolbar from './ShapeToolbar'
 import { textBoxType, useFittedCanvas } from './textFit'
 import {
@@ -197,9 +201,13 @@ export interface CanvasEditorProps {
    * would write back a document that no longer exists, over the one that does.
    */
   epoch?: number
+  /** The address of an image shape's file, or undefined when this canvas cannot serve it. */
+  imageSrc?: (file: string) => string | undefined
+  /** Stores a picture for this canvas; without it, pictures cannot be added here. */
+  uploadImage?: UploadImage
 }
 
-export default function CanvasEditor({ canvas: stored, onChange: save, readOnly = false, epoch = 0 }: CanvasEditorProps) {
+export default function CanvasEditor({ canvas: stored, onChange: save, readOnly = false, epoch = 0, imageSrc, uploadImage }: CanvasEditorProps) {
   const { t } = useTranslation()
   const root = useRef<HTMLDivElement>(null)
   // Everything here works on the canvas as shown, each text box at the height its
@@ -354,6 +362,15 @@ export default function CanvasEditor({ canvas: stored, onChange: save, readOnly 
   }
 
   // ---- creating and editing ------------------------------------------------------
+
+  const images = useCanvasImages({
+    uploadImage, readOnly, canvasRef, commit, toWorld,
+    viewCentre: () => {
+      const r = root.current?.getBoundingClientRect()
+      return r ? toWorld(r.left + r.width / 2, r.top + r.height / 2) : { x: 0, y: 0 }
+    },
+    select: ids => { setSelected(new Set(ids)); setSelectedConn(null) },
+  })
 
   // A new shape is selected and ready to type into, as in FigJam.
   const finishCreate = (id: string) => {
@@ -592,7 +609,7 @@ export default function CanvasEditor({ canvas: stored, onChange: save, readOnly 
     commit({
       ...b,
       shapes: b.shapes.map(s => {
-        if (!selected.has(s.id) || s.kind === kind) return s
+        if (!selected.has(s.id) || s.kind === kind || s.kind === 'image') return s
         return kind === 'sticky' ? { ...s, kind, w: Math.max(s.w, s.h), h: Math.max(s.w, s.h) } : { ...s, kind }
       }),
     })
@@ -730,6 +747,8 @@ export default function CanvasEditor({ canvas: stored, onChange: save, readOnly 
         let h = movesY ? Math.max(min, top ? box0.y + box0.h - cy : cy - box0.y) : box0.h
         // Stickies stay square, like paper notes: an edge drag grows both ways.
         if (box0.kind === 'sticky') { w = h = movesX && movesY ? Math.max(w, h) : movesX ? w : h }
+        // Images keep their proportions, whichever handle is dragged.
+        if (box0.kind === 'image') ({ w, h } = lockAspect(box0, w, h, movesX, movesY))
         const x = left ? box0.x + box0.w - w : box0.x
         const y = top ? box0.y + box0.h - h : box0.y
         onChange({ ...b, shapes: b.shapes.map(s => (s.id === drag.id ? { ...s, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) } : s)) })
@@ -824,6 +843,16 @@ export default function CanvasEditor({ canvas: stored, onChange: save, readOnly 
     if ((hit?.id ?? null) !== hovered) setHovered(hit?.id ?? null)
   }
 
+  // A paste carrying pictures adds them; any other paste is the board's own, which
+  // runs here too (not on the key) once pictures can be added, because a handled
+  // key press would stop the browser from sending the paste at all.
+  const onPaste = (e: React.ClipboardEvent) => {
+    const tg = e.target as HTMLElement
+    if (readOnly || tg.tagName === 'TEXTAREA' || tg.tagName === 'INPUT') return
+    if (images.onPaste(e)) return
+    if (images.enabled) { e.preventDefault(); runAction('paste', []) }
+  }
+
   const onDoubleClick = (e: React.MouseEvent) => {
     if (readOnly || (e.target as HTMLElement).closest('[data-canvas-ui]')) return
     const world = toWorld(e.clientX, e.clientY)
@@ -832,7 +861,7 @@ export default function CanvasEditor({ canvas: stored, onChange: save, readOnly 
     // a shape. New shapes come from the dock or a tool key.
     if (!hit) return
     setSelected(new Set([hit.id]))
-    setEditing(hit.id)
+    if (hit.kind !== 'image') setEditing(hit.id)
   }
 
   // ---- keys --------------------------------------------------------------------------
@@ -856,7 +885,7 @@ export default function CanvasEditor({ canvas: stored, onChange: save, readOnly 
     const chord = emphasisChord(e)
     if (chord) { e.preventDefault(); toggleEmphasis(selected, chord); return }
     if (mod && !e.shiftKey && e.code === 'KeyX') { e.preventDefault(); runAction('copy', [...selected]); runAction('delete', [...selected]); return }
-    if (mod && !e.shiftKey && e.code === 'KeyV') { e.preventDefault(); runAction('paste', []); return }
+    if (mod && !e.shiftKey && e.code === 'KeyV') { if (!images.enabled) { e.preventDefault(); runAction('paste', []) } return }
     if (mod && e.shiftKey && e.code === 'KeyL') { e.preventDefault(); runAction(e.altKey ? 'unlockAll' : 'lock', [...selected]); return }
     if (e.code === 'BracketRight' || e.code === 'BracketLeft') {
       e.preventDefault()
@@ -950,6 +979,9 @@ export default function CanvasEditor({ canvas: stored, onChange: save, readOnly 
       onContextMenu={onContextMenu}
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
+      onDragOver={images.onDragOver}
+      onDrop={images.onDrop}
+      onPaste={onPaste}
       onBlur={e => { if (!root.current?.contains(e.relatedTarget as Node)) setSpaceDown(false) }}
       style={{
         cursor,
@@ -966,8 +998,9 @@ export default function CanvasEditor({ canvas: stored, onChange: save, readOnly 
       {/* The world: shapes, then connectors over them (a line across a shape shows),
           both moved and scaled by the view. */}
       <div style={{ position: 'absolute', left: 0, top: 0, transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`, transformOrigin: '0 0' }}>
-        {zOrdered(canvas.shapes).map(s => (
-          <ShapeView key={s.id} shape={s} editing={editing === s.id} zoom={view.zoom} onText={text => setText(s.id, text)} onEndEdit={endEdit} onEmphasis={style => toggleEmphasis(new Set([s.id]), style)} />
+        {zOrdered(canvas.shapes).map(s => (s.kind === 'image'
+          ? <CanvasImage key={s.id} shape={s} src={s.file ? imageSrc?.(s.file) : undefined} />
+          : <ShapeView key={s.id} shape={s} editing={editing === s.id} zoom={view.zoom} onText={text => setText(s.id, text)} onEndEdit={endEdit} onEmphasis={style => toggleEmphasis(new Set([s.id]), style)} />
         ))}
         <svg style={{ position: 'absolute', left: 0, top: 0, width: 1, height: 1, overflow: 'visible' }} aria-hidden>
           <defs>
@@ -1107,7 +1140,10 @@ export default function CanvasEditor({ canvas: stored, onChange: save, readOnly 
         const r = screenBox(selBox)
         return (
           <ToolbarPlace narrow={narrow} at={toolbarAt(r.x + r.w / 2, r.y, r.y + r.h)}>
-            {selShapes.every(s => s.kind === 'text') ? (
+            {selShapes[0].kind === 'image' ? (
+              <ImageToolbar shape={selShapes[0]} onDelete={deleteSelection}
+                onAlt={alt => commit({ ...canvasRef.current, shapes: canvasRef.current.shapes.map(x => (x.id === selShapes[0].id ? { ...x, alt: alt || undefined } : x)) })} />
+            ) : selShapes.every(s => s.kind === 'text') ? (
               <TextToolbar shapes={selShapes}
                 onInk={ink => restyle({ ink, inkHex: undefined })} onInkHex={(inkHex, final, fresh) => restyleLive({ inkHex }, final, fresh)}
                 onSize={resizeText}
@@ -1149,6 +1185,27 @@ export default function CanvasEditor({ canvas: stored, onChange: save, readOnly 
             <DockTool key={tl.tool} tool={tl.tool} icon={tl.icon} label={tl.label} shortcut={tl.key} active={tool === tl.tool}
               onPick={() => { setTool(tl.tool); root.current?.focus() }} />
           ))}
+          {images.enabled && (
+            <>
+              <button type="button" aria-label={t('components.canvas.add_image')} title={t('components.canvas.add_image')} data-testid="canvas-add-image"
+                disabled={images.busy > 0} onClick={images.openPicker}
+                className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-text transition-colors hover:bg-bg-hover disabled:opacity-50">
+                <ImagePlus size={18} aria-hidden />
+              </button>
+              <input ref={images.picker} type="file" multiple hidden accept={IMAGE_TYPES.join(',')} aria-label={t('components.canvas.add_image')} data-testid="canvas-image-input"
+                onChange={e => images.onPicked(e.target.files)} />
+            </>
+          )}
+        </div>
+      )}
+
+      {images.note && (
+        <div data-canvas-ui role="status" data-testid="canvas-image-note"
+          className="absolute left-1/2 top-3 flex -translate-x-1/2 items-center gap-2 rounded-2xl bg-bg-elevated px-3 py-2 text-sm text-text"
+          style={{ zIndex: 9, boxShadow: FLOAT_SHADOW }} onPointerDown={e => e.stopPropagation()}>
+          {t(`components.canvas.image_note_${images.note}`)}
+          <button type="button" onClick={images.dismissNote} aria-label={t('components.canvas.dismiss')} title={t('components.canvas.dismiss')}
+            className="rounded-lg p-1 text-muted hover:bg-bg-hover hover:text-text"><X size={14} aria-hidden /></button>
         </div>
       )}
 

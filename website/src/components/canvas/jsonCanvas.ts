@@ -15,8 +15,11 @@
  *   not know `swatch` leaves it stale; presets `"1"`-`"6"` map to the nearest swatch.
  * - a text node without `shape` is a rectangle; a group without one is a section.
  * - a missing `toEnd` is an arrow and a missing `fromEnd` none, the spec's defaults.
- * - fields Kiro does not use, and nodes of a type it cannot draw (`file`, `link`),
- *   are kept and written back unchanged, so an autosave never drops them.
+ * - an image is a `file` node (added fields: `shape: "image"`, `alt`); a `file` node
+ *   whose path ends in an image extension reads as an image too.
+ * - fields Kiro does not use, and nodes of a type it cannot draw (`link`, a `file`
+ *   that is not an image), are kept and written back unchanged, so an autosave
+ *   never drops them.
  *
  * Array order is stacking order, back to front, as the spec says.
  */
@@ -35,6 +38,7 @@ export const FORMAT_VERSION = 1
 export const DEFAULTS_FIELD = 'defaultStyles'
 
 const KINDS = new Set<ShapeKind>(['sticky', 'rect', 'ellipse', 'diamond', 'text', 'section'])
+const IMAGE_FILE = /\.(png|jpe?g|webp|gif)$/i
 const SIDES = new Set<ConnectorSide>(['top', 'right', 'bottom', 'left'])
 const LINES = new Set<ConnectorLine>(['elbow', 'straight', 'curve'])
 
@@ -48,7 +52,9 @@ const presetOf = (color: unknown): Swatch | undefined =>
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
 const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
-const drawable = (o: Obj) => o.type === 'text' || o.type === 'group'
+/** A `file` node Kiro draws as a picture: one marked `shape: "image"`, or one naming an image file. */
+const isImage = (o: Obj) => o.type === 'file' && typeof o.file === 'string' && (o.shape === 'image' || IMAGE_FILE.test(o.file))
+const drawable = (o: Obj) => o.type === 'text' || o.type === 'group' || isImage(o)
 
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
 
@@ -85,7 +91,20 @@ function nodeColour(o: Obj): Pick<Shape, 'color'> & { hex?: string } {
   return named ? { color: named } : { color: swatch, hex: written }
 }
 
+function readImage(o: Obj, id: string): Shape {
+  return {
+    id, kind: 'image',
+    x: num(o.x, 0), y: num(o.y, 0),
+    w: Math.max(24, num(o.width, DEFAULT_SIZE.image.w)), h: Math.max(24, num(o.height, DEFAULT_SIZE.image.h)),
+    text: '', color: 'white',
+    file: o.file as string,
+    ...(typeof o.alt === 'string' && o.alt ? { alt: o.alt } : {}),
+    ...(o.locked === true ? { locked: true } : {}),
+  }
+}
+
 function readShape(o: Obj, id: string): Shape {
+  if (isImage(o)) return readImage(o, id)
   const kind: ShapeKind = KINDS.has(o.shape as ShapeKind) ? (o.shape as ShapeKind) : o.type === 'group' ? 'section' : 'rect'
   const text = kind === 'section' ? (typeof o.label === 'string' ? o.label : '') : (typeof o.text === 'string' ? o.text : '')
   const { color, hex } = nodeColour(o)
@@ -203,7 +222,19 @@ function freeze<T>(value: T, depth = 0): T {
   return value
 }
 
+function writeImage(s: Shape): Obj {
+  return {
+    id: s.id, type: 'file',
+    x: Math.round(s.x), y: Math.round(s.y), width: Math.round(s.w), height: Math.round(s.h),
+    file: s.file ?? '',
+    shape: 'image',
+    ...(s.alt ? { alt: s.alt } : {}),
+    ...(s.locked ? { locked: true } : {}),
+  }
+}
+
 function writeShape(s: Shape): Obj {
+  if (s.kind === 'image') return writeImage(s)
   const section = s.kind === 'section'
   return {
     id: s.id,

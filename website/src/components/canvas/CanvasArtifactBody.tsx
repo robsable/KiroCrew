@@ -40,6 +40,9 @@ const SAVE_DELAY_MS = 700
 
 type SaveState = 'saved' | 'pending' | 'saving' | 'conflict' | 'failed'
 
+/** How a store-owned canvas's document names one of its pictures. */
+const STORED_IMAGE = /^assets\/[0-9a-f]{64}\.(?:png|jpg|webp|gif)$/
+
 const isConflict = (err: unknown) => err instanceof ApiError && err.status === 409
 
 const isOwnToken = (own: ReadonlySet<string>, token: string | undefined) => !!token && own.has(token)
@@ -80,6 +83,12 @@ export default function CanvasArtifactBody({ artifact, isCurrent, onStatus, noti
   const editableRef = useRef(editable)
   editableRef.current = editable
   const parsed = useMemo(() => parseCanvas(content), [content])
+  // A picture the store holds for this canvas; any other `file` (an imported board's) has no address here.
+  const imageSrc = useCallback(
+    (file: string) => (STORED_IMAGE.test(file) ? `/api/artifacts/${encodeURIComponent(artifact.slug)}/${file}` : undefined),
+    [artifact.slug],
+  )
+  const uploadImage = useCallback((file: File) => api.uploadCanvasImage(artifact.slug, file), [artifact.slug])
   const [canvas, setCanvas] = useState<Canvas | null>(parsed.ok ? parsed.canvas : null)
   const [state, setStateNow] = useState<SaveState>('saved')
   const [error, setError] = useState<string | null>(null)
@@ -406,7 +415,8 @@ export default function CanvasArtifactBody({ artifact, isCurrent, onStatus, noti
     <div className="relative min-h-0 min-w-0 flex-1" data-testid="canvas-artifact-page">
       {confirmDialog}
       <div data-testid="canvas-artifact" className="absolute inset-0 overflow-hidden">
-        <CanvasEditor canvas={canvas} onChange={onChange} readOnly={!editable} epoch={epoch} />
+        <CanvasEditor canvas={canvas} onChange={onChange} readOnly={!editable} epoch={epoch}
+          imageSrc={imageSrc} uploadImage={artifact.source_path ? undefined : uploadImage} />
       </div>
       {noticeSlot ? placeNotices(notices) : (
         <div className="pointer-events-none absolute left-3 right-3 top-3 flex flex-col items-start gap-2" style={{ zIndex: 10 }}>
