@@ -351,6 +351,34 @@ describe('Conductor mode on ChatPage', () => {
     }
   })
 
+  it('in Split View, the pane holding this new chat switches its memory mode in place, and the main chat follows it with its draft', async () => {
+    dashboardConfig.mockResolvedValue({ session_grid: true })
+    createChatSlot.mockClear()
+    createChatSlot.mockResolvedValueOnce({ key: 'slot-b', messages: 0, running: false, memory_mode: 'temporary' })
+    deleteChatSlot.mockClear()
+    try {
+      const store = await renderWith({ messages: [] })
+      // The main chat's own draft, kept apart from the pane's (empty) one while the split is open.
+      fireEvent.change(within(screen.getByTestId('composer-dock')).getByRole('textbox'), { target: { value: 'plan the release' } })
+      await act(async () => { fireEvent.keyDown(document, { key: 'd', ctrlKey: true }) })
+      const row = await screen.findByTestId('chat-pane-chip-row')
+      fireEvent.click(within(row).getByTestId('memory-mode-chip'))
+      fireEvent.click(screen.getByText('Temporary').closest('button')!)
+      // Past the lazy import of the switch module, the create and the switch.
+      await waitFor(() => expect(deleteChatSlot).toHaveBeenCalledWith('slot-a', undefined), { timeout: 5000 })
+      expect(createChatSlot.mock.calls[0][4]).toBe('temporary')
+      expect(store.getState().chat.activeSlot).toBe('slot-b')
+      // The pane now shows the replacement, whose chip offers the way back.
+      await waitFor(() => expect(within(screen.getByTestId('chat-pane-chip-row')).getByTestId('memory-mode-chip')).toHaveTextContent('Temporary — switch to persistent mode'))
+      expect(screen.getByRole('button', { name: 'Close cell' })).toBeInTheDocument()
+      // Back in the single chat, the draft typed there before the split is on the replacement.
+      fireEvent.click(screen.getByRole('button', { name: 'Close cell' }))
+      await waitFor(() => expect(within(screen.getByTestId('composer-dock')).getByRole('textbox')).toHaveValue('plan the release'))
+    } finally {
+      dashboardConfig.mockResolvedValue({})
+    }
+  })
+
   it("a running worker's composer keeps the normal placeholder and shows no hint", async () => {
     detail.running = true
     await renderWith({ messages: [{ role: 'user', content: 'do part 2' }], agent: 'kirocrew-worker', agentKind: 'template', createdBy: 'root-1', crewRoot: 'root-1', slotKeys: ['slot-a', 'root-1'], listedRunning: true })
