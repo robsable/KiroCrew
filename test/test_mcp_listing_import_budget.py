@@ -159,11 +159,15 @@ FORBIDDEN_BEFORE_THE_LIST = (
 #: Raised by 1 for each server: the manifest's ``l10n`` block lives in its own
 #: ``kiro_crew.apps.manifest_l10n``, which ``manifest_sections`` imports back (that file
 #: stood at the 1,600-line split threshold); that one file is the whole rise.
+#: Raised by 1 for each server: the line-cap split of ``security.argv_floor_ssh`` moved
+#: its same-line variable-assignment reader into the owner ``security.argv_floor_ssh_assign``,
+#: which the facade imports with the rest of its owners; the module count rose by that one
+#: file and nothing new loads.
 PACKAGE_MODULE_CEILING = {
-    "mcp-core": 510,
-    "mcp-cron": 375,
-    "mcp-guide": 369,
-    "mcp-mate": 372,
+    "mcp-core": 511,
+    "mcp-cron": 376,
+    "mcp-guide": 370,
+    "mcp-mate": 373,
 }
 
 #: The modules that read the two live values in the spawn tools' descriptions. They are
