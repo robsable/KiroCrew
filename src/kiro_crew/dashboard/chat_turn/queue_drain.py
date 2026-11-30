@@ -479,6 +479,8 @@ def _is_own_recovery(items: "list[dict]", predecessor_actor: str, predecessor_tu
 #: requeue of a sub-agent completion. Never persisted: a kinded entry is not
 #: durable (``slot_queue_repository._is_durable_queue_entry``).
 _REPLAYS_COMPLETION_KEY = "_replays_completion"
+#: Entry key: the sender line a recovery's first attempt stamped (``_queue_recovery``).
+_RECOVERY_SENDER_KEY = "_recovery_sender"
 
 #: Process-local key on a synthetic-recovery queue entry that a loop's own cycle
 #: queued for itself, or on a requeued automation steer (a loop's steered wake):
@@ -1637,6 +1639,8 @@ async def _start_next_queued_turn(
         _run_kwargs["_synthetic_recovery_turn"] = True
         if len(consumed) == 1 and consumed[0].get(_REPLAYS_COMPLETION_KEY) is True:
             _run_kwargs["_replays_completion"] = True
+        if len(consumed) == 1 and isinstance(consumed[0].get(_RECOVERY_SENDER_KEY), str):
+            _run_kwargs["_recovery_sender"] = consumed[0][_RECOVERY_SENDER_KEY]
     # Read only while the entry is still the recovery or the wake: a person's edit
     # takes the automation origin off a requeued wake, and its words charge no loop.
     if (is_recovery or is_automation_steer) and len(consumed) == 1:

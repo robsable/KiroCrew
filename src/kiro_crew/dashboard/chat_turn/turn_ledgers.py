@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from kiro_crew.dashboard.chat_turn.file_changes import _turn_line_changes
     from kiro_crew.dashboard.chat_turn.queue_drain import (
         _RECOVERED_WAKE_KEY,
+        _RECOVERY_SENDER_KEY,
         _RECOVERY_TURN_META_KEY,
         _REPLAYS_COMPLETION_KEY,
         _RESTORED_RETRY_KEY,
@@ -173,6 +174,13 @@ def _queue_recovery(
 
     if content == turn.message and not keep_merge_cards:
         content = turn._message_without_merge_cards
+    _replays_this_turn = content in (turn.message, turn._message_without_merge_cards)
+    # The sender line is the prompt's, not the person's words: it leaves the
+    # requeued text and rides the entry, so the retry stamps it before the text
+    # again instead of carrying it inside the text its scrub reads.
+    _restamp = turn._sender_stamp if turn._sender_stamp in content else ""
+    if _restamp:
+        content = content.replace(_restamp, "", 1)
     _address_keys = (CHANNEL_RECIPIENT_META_KEY, SEND_ORIGIN_META_KEY)
     _recovery_meta = containment_meta(state, slot)
     # A caller's extra meta can be the handed row's whole meta, so its
@@ -265,7 +273,11 @@ def _queue_recovery(
     # the channels admission judges it by. A restriction only, so it is kept
     # even on a turn whose channel-origin flag a restart removed.
     stamp_source_channels(slot, _recovery_qid, getattr(turn, "_directive_source_channels", ()))
-    _replays_this_turn = content in (turn.message, turn._message_without_merge_cards)
+    if _restamp:
+        for _entry in slot._queue:
+            if _entry.get("id") == _recovery_qid:
+                _entry[_RECOVERY_SENDER_KEY] = _restamp
+                break
     if _replays_this_turn and _turn_is_completion:
         # A verbatim requeue still replays the completion; runner-written
         # text queued after it (a continuation, a retry prompt) does not.

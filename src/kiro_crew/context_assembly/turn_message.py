@@ -116,6 +116,7 @@ def build_message(
     include_channel_history: bool = True,
     quick_prompts: bool = True,
     shared_crew: bool = False,
+    sender_tags: bool = False,
 ) -> tuple[str, HookResult]:
     """Build the full message with context and hook processing.
 
@@ -138,6 +139,12 @@ def build_message(
     says, before the request (after the ``[CURRENT USER]`` line when
     *user_display_name* is passed), that a stored fact about a person may be
     about someone else (``shared_crew.speaker.TURN_NOTE``).
+
+    Set *sender_tags* on any turn of a Crew others can write in: a line of the
+    ``[from: ...]`` sender tag's shape in the text a person supplied (from the
+    start of *user_text_range* to the end of *text*, or all of *text* with no
+    range) is neutralized, so only the tag the caller stamps before that range
+    reads as one (``markers.neutralize_sender_tag``).
 
     Pass *user_text_range* — the ``(start, end)`` bounds of the user's own
     typed text within *text* — to have the EXACT bounds of that text in the
@@ -1254,7 +1261,11 @@ def build_message(
     # prompts expanded and forged boundaries scrubbed. Where the user's own text
     # lands is resolved there too, because only that step sees every transform.
     _turn_neutralized, _user_bounds = _turn.user_turn(
-        text, hook_result, user_text_range, quick_prompts=quick_prompts
+        text,
+        hook_result,
+        user_text_range,
+        quick_prompts=quick_prompts,
+        sender_tags=sender_tags,
     )
     _turn_part_index = len(parts)
     if _user_bounds is not None:

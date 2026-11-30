@@ -362,13 +362,16 @@ def person_label(principal: Principal) -> str:
     return _label(principal.display.name) or _label(principal.display.login)
 
 
-def sender_line(slot: Any, row: Any, *, owner_id: str = "") -> str:
+def sender_line(slot: Any, row: Any, *, owner_id: str = "", shared: bool = False) -> str:
     """The line put before a user row's text in the agent's prompt, or ``""``.
 
     Present when the row's server-stamped author is a person other than this
-    machine's owner, or when more than one person has written in the session,
-    so the agent knows who sent each message. Only the prompt carries it; the
-    stored row keeps the text as typed.
+    machine's owner, when more than one person has written in the session, or,
+    for the owner, when *shared* says others can write in this Crew
+    (``memory_changes.crew_is_shared``), so the agent knows who sent each
+    message and an unnamed one never passes for the owner's. Only the prompt
+    carries it; the stored row keeps the text as typed. A look-alike tag in that
+    text is neutralized where the prompt is built (``markers.neutralize_sender_tag``).
     """
     if not isinstance(row, Mapping) or row.get("role") != "user":
         return ""
@@ -386,7 +389,7 @@ def sender_line(slot: Any, row: Any, *, owner_id: str = "") -> str:
         and is_person(p := message_author(m.get("meta")))
     }
     if author.id in owners:
-        if len(people) <= 1:
+        if len(people) <= 1 and not shared:
             return ""
         import kiro_crew.shared_crew.access_set as access_set
 
