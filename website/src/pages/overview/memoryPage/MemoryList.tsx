@@ -6,7 +6,7 @@
  * The server does every filter, sort, search and count and sends one page at a
  * time; the next page loads as the end of the list scrolls near.
  */
-import { cloneElement, forwardRef, isValidElement, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type MutableRefObject, type ReactElement, type ReactNode, type Ref } from 'react'
+import { cloneElement, forwardRef, isValidElement, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type MutableRefObject, type ReactElement, type ReactNode, type Ref } from 'react'
 import { Virtuoso, type Components, type ContextProp, type ItemProps, type ListProps, type VirtuosoHandle } from 'react-virtuoso'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -112,6 +112,7 @@ export default function MemoryList({ jump, store, botName, privateMemory, focusK
   }, [])
   // The sheet holds its own open state, so opening it renders only the sheet.
   const openSheet = useRef<() => void>(() => {})
+  const [cover] = useState<ListCover>(() => ({ covered: false, listeners: new Set() }))
   const [railOpen, setRailOpenState] = useState(() => safeGetItem(FILTERS_COLLAPSED_KEY) !== '1')
   const setRailOpen = (open: boolean) => { setRailOpenState(open); savePrefExplicitly(FILTERS_COLLAPSED_KEY, open ? '0' : '1') }
   const [railWidth, setRailWidth] = useState(() => { const saved = Number(safeGetItem(FILTERS_WIDTH_KEY)); return saved ? clampRail(saved) : RAIL_DEFAULT })
@@ -279,7 +280,7 @@ export default function MemoryList({ jump, store, botName, privateMemory, focusK
 
   const listPart = <div className="space-y-3">
     {feedback && <div role="status" className="flex items-center gap-2 rounded-lg bg-ok-subtle px-3 py-2 text-[13px] text-ok-text">{feedback}<IconButton aria-label={t('components.errorNotice.dismiss')} className="ml-auto flex h-8 w-8 items-center justify-center" onClick={() => setFeedback('')}><X className="lucide-inline" aria-hidden="true" /></IconButton></div>}
-    <ListBody list={list} storeName={storeName} privateMemory={privateMemory} emptyActions={emptyActions} onRecovery={onRecovery} onClearSearch={stable.clearSearch} onClearFilters={stable.clear} onWords={() => stable.setMode('words')}
+    <ListBody list={list} cover={cover} storeName={storeName} privateMemory={privateMemory} emptyActions={emptyActions} onRecovery={onRecovery} onClearSearch={stable.clearSearch} onClearFilters={stable.clear} onWords={() => stable.setMode('words')}
       sort={sort} meaning={meaning} kind={view.kind} selecting={selecting} isSelected={isSelected} lockedRow={picked.lockedRow}
       chip={rowChip} detailKey={detailKey} onOpen={setDetailKey} actions={rowActions} jumpFocus={jumpFocus} landingKey={landing ? focusKey : undefined} focusScrolled={focusScrolled} />
   </div>
@@ -300,7 +301,7 @@ export default function MemoryList({ jump, store, botName, privateMemory, focusK
       <div className="min-w-0 flex-1 space-y-4">{toolbar}{listPart}</div>
       <MemoryDetailSlide contentKey={detail ? detailKey : null}>{detailPanel}</MemoryDetailSlide>
     </div>}
-    {sheet && <FilterSheet list={list} openRef={openSheet} phone={phone} onClear={stable.clear}><LiveFilterPanel list={list} bot={botName} rangeReset={rangeReset} onToggle={stable.toggle} onRange={stable.range} /></FilterSheet>}
+    {sheet && <FilterSheet list={list} cover={cover} openRef={openSheet} phone={phone} onClear={stable.clear}><LiveFilterPanel list={list} bot={botName} rangeReset={rangeReset} onToggle={stable.toggle} onRange={stable.range} /></FilterSheet>}
     {edit.dialog}
   </div>
 }
@@ -455,12 +456,28 @@ function SelectionBar({ list, picked, meaning, onBegin, onCancel }: { list: List
 
 type RecordListProps = Omit<ComponentPropsWithoutRef<typeof RecordList>, 'rows' | 'loading' | 'busy' | 'footer' | 'onEnd' | 'onWindowed'>
 
+/** Whether the phone's filters sheet covers the list. Opening it tells no one:
+ *  the list reads `covered` when it renders. Closing it tells the list, which
+ *  then shows the latest answer. */
+type ListCover = { covered: boolean; listeners: Set<() => void> }
+
 /** The list under the toolbar: read errors, the empty state, the rows and paging. */
-function ListBody({ list, storeName, privateMemory, emptyActions, onRecovery, onClearSearch, onClearFilters, onWords, ...rowProps }: {
-  list: ListStore; storeName: string; privateMemory: boolean; emptyActions?: ReactNode; onRecovery?: () => void
+function ListBody({ list, cover, storeName, privateMemory, emptyActions, onRecovery, onClearSearch, onClearFilters, onWords, ...rowProps }: {
+  list: ListStore; cover: ListCover; storeName: string; privateMemory: boolean; emptyActions?: ReactNode; onRecovery?: () => void
   onClearSearch: () => void; onClearFilters: () => void; onWords: () => void
 } & RecordListProps) {
   const { t } = useTranslation()
+  // While the sheet covers the list, a new answer or filter leaves the rows as
+  // they are: the user cannot see them, and laying them out on each slider step
+  // would hold the sheet's frames. The sheet closing renders the latest answer,
+  // at transition priority so the close animation keeps its frames.
+  const held = useRef<ReactElement | null>(null)
+  const [, setReleased] = useState(0)
+  useEffect(() => {
+    const release = () => startTransition(() => setReleased(n => n + 1))
+    cover.listeners.add(release)
+    return () => { cover.listeners.delete(release) }
+  }, [cover])
   // A new answer lays out its rows at transition priority, in slices between
   // frames, so one landing mid-drag does not hold the slider's frame. The first
   // render takes the answer as it is, so a cached list still shows in the first frame.
@@ -481,7 +498,9 @@ function ListBody({ list, storeName, privateMemory, emptyActions, onRecovery, on
     observer.observe(node)
     return () => observer.disconnect()
   }, [windowed, hasNextPage, isFetchingNextPage, list, rows.length])
-  return <>
+  // The same element as last time: React leaves everything under it as it is.
+  if (cover.covered && held.current) return held.current
+  held.current = <>
     {/* No hand-off: cross-page selection and editing drafts must stay attached to this store. */}
     <ErrorNotice title={t(meaningUnavailable ? 'memoryPage.meaning_unavailable' : 'memoryPage.read_failed', { store: storeName })} message={errorText(recordsError)} />
     {/* The list can stand without its counts: say they failed and offer to read them again. */}
@@ -504,14 +523,22 @@ function ListBody({ list, storeName, privateMemory, emptyActions, onRecovery, on
     {isFetchingNextPage && <LoadingRows count={2} />}
     {!searching && !recordsError && total > PAGE_SIZE && <p className="text-[12px] tabular-nums text-muted">{t('memoryEditing.page_range', { from: fmtNumber(1), to: fmtNumber(rows.length), total: fmtNumber(total) })}</p>}
   </>
+  return held.current
 }
 
 /** The Filters sheet on a narrow screen. It owns its open state: opening it
  *  through `openRef` renders the sheet alone, not the page and list behind it. */
-function FilterSheet({ list, openRef, phone, onClear, children }: { list: ListStore; openRef: MutableRefObject<() => void>; phone: boolean; onClear: () => void; children: ReactNode }) {
+function FilterSheet({ list, cover, openRef, phone, onClear, children }: { list: ListStore; cover: ListCover; openRef: MutableRefObject<() => void>; phone: boolean; onClear: () => void; children: ReactNode }) {
   const { t } = useTranslation()
   const canClear = activeFilterCount(useListStore(list, state => state.view.filters)) > 0
   const [open, setOpen] = useState(false)
+  // A phone's sheet covers the list; a wider screen's leaves it in view, so the list follows there.
+  const covers = open && phone
+  useLayoutEffect(() => {
+    if (!covers) return
+    cover.covered = true
+    return () => { cover.covered = false; cover.listeners.forEach(release => release()) }
+  }, [covers, cover])
   // The dialog shell paints first and its body a frame later, so the tap
   // answers within one frame.
   const [body, setBody] = useState(false)
