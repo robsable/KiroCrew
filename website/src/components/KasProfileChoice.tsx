@@ -16,11 +16,17 @@ export default function KasProfileChoice({
   busy,
   notice,
   askAgent,
+  current,
+  cancelLabel,
   onContinue,
   onCancel,
 }: {
   profiles: KasLoginProfile[]
   selected: string
+  /** The profile already in use, when one is: Continue waits for another pick. */
+  current?: string
+  /** The way back out's label, where it is not another sign-in. */
+  cancelLabel?: string
   /** True while the pick (or a cancel) is in flight: nothing can be pressed twice. */
   busy: boolean
   /** A cancel that did not settle, as on the waiting step. */
@@ -64,11 +70,11 @@ export default function KasProfileChoice({
       </div>
       <ErrorNotice className="mt-4" askAgent={askAgent} message={notice || null} testId="kas-login-settle-error" />
       <div className="mt-4 flex items-center gap-2">
-        <Btn type="button" primary disabled={busy} onClick={() => onContinue(arn)}>
+        <Btn type="button" primary disabled={busy || arn === current} onClick={() => onContinue(arn)}>
           {t('components.kasLogin.choose_profile_continue')}
         </Btn>
         <Btn type="button" disabled={busy} onClick={onCancel}>
-          {t('components.kasLogin.use_different_sign_in')}
+          {cancelLabel ?? t('components.kasLogin.use_different_sign_in')}
         </Btn>
       </div>
     </div>

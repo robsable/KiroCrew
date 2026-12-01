@@ -257,4 +257,7 @@ ROUTES: Final[dict[tuple[str, str], RouteAccess]] = {
     # The owner or a teammate, as the Discord config read
     # (messaging_api/discord_settings.py); one read-only call to Discord, writes nothing.
     ("GET", "/api/discord/intents"): RouteAccess("discord.intents.read", UNSTABLE),
+    # Owner dashboard only (handlers/kas_login.py). Lists the stored company sign-in's
+    # Kiro profiles and registers a login that waits for a pick; stores nothing itself.
+    ("POST", "/api/kas-login/profiles"): RouteAccess("kas_login.begin_profile_choice", UNSTABLE),
 }
