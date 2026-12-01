@@ -35,6 +35,7 @@ from kiro_crew.dashboard.session_directive_apply import _reset_conversation
 from kiro_crew.dashboard.state import (
     HOOK_CONTINUATION_RECOVERY_PREFIX,
     MONITOR_WAKE_PREFIX,
+    REFUSAL_RECOVERY_PREFIX,
     SUBAGENT_SYNTHESIS_PREFIX,
 )
 from kiro_crew.messaging.commands import compact_unsupported_backend, compact_unsupported_reply
@@ -542,6 +543,13 @@ async def _turn_slash_gate(turn: _ChatTurn) -> _Flow | None:
         slot._hook_continuation_depth += 1
     else:
         slot._hook_continuation_depth = 0
+    # The same run count for refusal recoveries, on the same provenance gate: it
+    # bounds the recoveries owed for the transport's own refusals
+    # (``_fold_host_refusals``).
+    if _synthetic_payload and message.startswith(REFUSAL_RECOVERY_PREFIX):
+        slot._refusal_recovery_depth += 1
+    else:
+        slot._refusal_recovery_depth = 0
     # Runner-authored continuations are orchestration, not user input, and the
     # post-fan-out synthesis prompt is one too: never mirror either to linked
     # surfaces (Slack/Telegram) as if the user typed it — only the assistant reply

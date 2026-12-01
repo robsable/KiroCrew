@@ -678,15 +678,18 @@ async def _turn_persist_and_settle(turn: _ChatTurn) -> None:
         # Resetting it on the recovery turn's completion would let a repeated
         # post-token 5xx during recovery re-queue forever.
 
-    if _stop_reason == STOP_REASON_CANCELLED and _refusal_reasons and not _stop_pressed(turn):
+    _refused = _refusal_reasons or turn._host_refusals_shown
+    if _stop_reason == STOP_REASON_CANCELLED and _refused and not _stop_pressed(turn):
         # Not a user stop: the backend aborted the turn on the rejected tool
         # (codex answers its only reject option, `cancel`, this way). Logged
         # apart from the user case so an operator reading "cancelled by user"
-        # is not sent looking for a Stop press that never happened.
+        # is not sent looking for a Stop press that never happened. A refusal
+        # the transport made counts even past its recovery cap.
         logger.info(
-            "Turn for slot %s aborted by the backend after a policy-blocked tool "
-            "call (stopReason=cancelled, no Stop pressed) -- refusal recovery follows",
+            "Turn for slot %s aborted by the backend after a refused tool call "
+            "(stopReason=cancelled, no Stop pressed) -- %s",
             slot.key,
+            "refusal recovery follows" if _refusal_reasons else "no recovery is owed",
         )
     elif _stop_reason == STOP_REASON_CANCELLED:
         logger.info("Turn cancelled by user for slot %s", slot.key)
