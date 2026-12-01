@@ -43,6 +43,12 @@ logger = logging.getLogger(__name__)
 
 #: Seconds before a failed build is tried again.
 BUILD_RETRY_SECS = 60.0
+#: A store whose rows without a vector fell this recently is still embedding:
+#: its drift waits, so the layout is rebuilt once when embedding stops, not on
+#: every fifth of it.
+EMBEDDING_QUIET_SECS = 120.0
+#: The clock embedding progress is timed on (tests replace it).
+_embedding_clock = time.monotonic
 #: Rows read per fetch while reconciling.
 _CHUNK = 1024
 
@@ -103,6 +109,9 @@ class StoreGraph:
         self._stamp: tuple | None = None
         self._weights_key: tuple | None = None
         self._width: tuple[tuple, int | None] | None = None
+        #: Rows with no vector at the last reconcile, and when that count last fell.
+        self._unembedded: int | None = None
+        self._embedded_at = 0.0
 
     # --- the one entry point ---------------------------------------------
 
@@ -115,7 +124,10 @@ class StoreGraph:
             # reconciling; the finished build is reconciled again on adoption.
             building = self._build is not None and not self._finish_build(tier, now)
             stamp = _files_stamp(self.db_path)
-            if not building and self.sidecar.needs_rebuild(self._width_at(stamp)):
+            embedding = _embedding_clock() - self._embedded_at < EMBEDDING_QUIET_SECS
+            if not building and self.sidecar.needs_rebuild(
+                self._width_at(stamp), hold_drift=embedding
+            ):
                 if not (self._failed_at and time.monotonic() - self._failed_at < BUILD_RETRY_SECS):
                     self._start_build()
             if self.sidecar.meta() is None:
@@ -209,6 +221,10 @@ class StoreGraph:
             live = {str(rid): (kind, fp) for rid, kind, fp in db.execute(_LIVE_SQL)}
         finally:
             db.close()
+        unembedded = sum(1 for _kind, fp in live.values() if not fp)
+        if self._unembedded is not None and unembedded < self._unembedded:
+            self._embedded_at = _embedding_clock()
+        self._unembedded = unembedded
         filed = self.sidecar.fingerprints()
         gone = [rid for rid in filed if rid not in live]
         # New rows, and rows whose vector appeared or changed. A row whose vector
