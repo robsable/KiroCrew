@@ -44,7 +44,7 @@ export const fetchHistory = createAsyncThunk(
   },
 )
 
-type NewChatConfig = { default_memory_mode?: unknown; new_chat_crew_mode?: unknown }
+type NewChatConfig = { default_memory_mode?: unknown; new_chat_crew_mode?: unknown; new_chat_previous_project?: unknown }
 
 /**
  * `dashboard.new_chat_crew_mode`: turn conductor mode on for a just-created New chat
@@ -108,7 +108,7 @@ async function startNewChatInCrewMode(slot: ChatSlot, config: NewChatConfig | un
 
 export const createSlot = createAsyncThunk<
   ChatSlot,
-  { agent?: string; agent_kind?: 'member' | 'template'; appAgentOwner?: string; model?: string; mode?: string; memory_mode?: string; folder_id?: string | null; title?: string; color_index?: number | null; color_hex?: string | null; project?: string | null; projectAtCreate?: boolean; activate?: boolean; sessionFolder?: boolean; defaultFolder?: boolean; crewModeDefault?: boolean; startModeDefault?: boolean; conductor?: boolean; prefill?: string; automatic?: boolean; projectFromSlot?: string } | string | undefined,
+  { agent?: string; agent_kind?: 'member' | 'template'; appAgentOwner?: string; model?: string; mode?: string; memory_mode?: string; folder_id?: string | null; title?: string; color_index?: number | null; color_hex?: string | null; project?: string | null; projectAtCreate?: boolean; activate?: boolean; sessionFolder?: boolean; defaultFolder?: boolean; crewModeDefault?: boolean; startModeDefault?: boolean; previousProject?: boolean; conductor?: boolean; prefill?: string; automatic?: boolean; projectFromSlot?: string } | string | undefined,
   { fulfilledMeta: Required<OriginMeta> & { activate: boolean; prefillStaged?: boolean; automatic?: boolean; conductorFailed?: boolean } }
 >(
   'chat/createSlot',
@@ -173,7 +173,19 @@ export const createSlot = createAsyncThunk<
     // can read or write memory.
     let config: NewChatConfig | undefined
     const memory_mode = requestedMemoryMode || await resolveDefaultMemoryMode(async () => (config = await api.dashboardConfig() as NewChatConfig))
-    const slot = await api.createChatSlot(undefined, agent, model, mode, memory_mode, title, undefined, folderId || undefined, agentKind, skipSessionFolder, appAgentOwner, useDefaultFolder, typeof opts === 'string' ? undefined : opts?.projectFromSlot, startModeDefault, ...(projectAtCreate ? [project as string] : []))
+    // `dashboard.new_chat_previous_project`: the person's own New asks (`previousProject`,
+    // OPT-IN like `defaultFolder`) to open in the working directory of the chat they had
+    // open when it started. Sent only when this create already read the config and it
+    // says on, or when it passed its own non-persistent memory mode, which never takes
+    // the deferred publication path, so an unread setting costs nothing there; the
+    // server reads the setting again and ignores the key when it is off. A create that
+    // names a project or recreates a chat keeps that directory.
+    const previousSlot = typeof opts === 'object' && opts.previousProject === true && !project && !opts.projectFromSlot && origin.activeSlot
+      && ((config as NewChatConfig | undefined)?.new_chat_previous_project === true || (!!requestedMemoryMode && requestedMemoryMode !== 'persistent'))
+      ? origin.activeSlot
+      : undefined
+    const projectArgs: [string?, string?] = previousSlot ? [projectAtCreate ? project as string : undefined, previousSlot] : projectAtCreate ? [project as string] : []
+    const slot = await api.createChatSlot(undefined, agent, model, mode, memory_mode, title, undefined, folderId || undefined, agentKind, skipSessionFolder, appAgentOwner, useDefaultFolder, typeof opts === 'string' ? undefined : opts?.projectFromSlot, startModeDefault, ...projectArgs)
     // `crewModeDefault` is OPT-IN like `defaultFolder`: only the person's own New
     // chat entry points pass it, so an app's launch or a hand-off never lands on
     // the conductor.
